@@ -27,8 +27,6 @@
   --article-color-empty-bg: #f9f9f9;
   --article-color-dark: rgb(47 47 47);
   --grid-container-width: 1200px;
-  --bg-color-1: #191b22;
-  --bg-color-2: #272b36;
   --card-background-color: var(--bg-color-1);
 }
 
