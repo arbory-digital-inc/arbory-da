@@ -220,7 +220,11 @@ export default function initConsent() {
     showCookiePreferences();
   });
 
-  // Deep link: any page with #cookie-preferences opens the preferences modal.
+  // Deep link: any page with #cookie-preferences opens the preferences modal,
+  // on load or when the hash changes on an open page.
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash === PREFS_HASH) showCookiePreferences();
+  });
   if (window.location.hash === PREFS_HASH) {
     showCookiePreferences();
     return;
@@ -229,6 +233,8 @@ export default function initConsent() {
   const stored = getStoredConsent();
   if (stored) {
     applyConsent(stored.categories);
+    // A running agent can rewrite its session just before the revoke reload.
+    if (!stored.categories.includes(ANALYTICS)) clearNewRelicStorage();
     return;
   }
   loadConsentLib();
