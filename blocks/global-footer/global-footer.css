@@ -173,3 +173,14 @@
         flex-wrap: wrap;
     }
 }
+
+/* Reopens cookie consent (see scripts/utils/consent.js); matches the Privacy link. */
+.global-footer-container .footer-bottom div p .footer-cookie-prefs {
+  border: 0;
+}
+
+.global-footer-container .footer-bottom div p .footer-cookie-prefs:hover,
+.global-footer-container .footer-bottom div p .footer-cookie-prefs:focus-visible {
+  background-color: transparent;
+  text-decoration: underline;
+}
