@@ -65,14 +65,19 @@ export default function decorate(block) {
     // Re-open cookie consent (handled in scripts/utils/consent.js), next to Privacy.
     // Authors can place their own link to #cookie-preferences instead.
     if (!block.querySelector('a[href$="#cookie-preferences"]')) {
+      // Same markup as the authored footer links, so it picks up their styling.
       const prefs = document.createElement('button');
       prefs.type = 'button';
-      prefs.className = 'footer-cookie-prefs';
+      prefs.className = 'button footer-cookie-prefs';
       prefs.dataset.cookiePreferences = '';
       prefs.textContent = footerLinkLabel();
+      const wrapper = document.createElement('p');
+      wrapper.className = 'button-container';
+      wrapper.append(prefs);
       const privacy = bottomRow.querySelector('a[href*="privacy"]');
-      if (privacy) privacy.after(' ', prefs);
-      else bottomRow.append(prefs);
+      const anchor = privacy?.closest('p') || privacy;
+      if (anchor) anchor.after(wrapper);
+      else bottomRow.append(wrapper);
     }
   }
 }
