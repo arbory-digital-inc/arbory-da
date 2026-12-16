@@ -1,0 +1,183 @@
+/*
+ * Cookie consent theme: maps vanilla-cookieconsent onto the site tokens.
+ * Loaded on demand by scripts/utils/consent.js, after the library CSS.
+ * The library's markup uses BEM class names (.cm__title, .pm__btn).
+ */
+/* stylelint-disable selector-class-pattern */
+
+#cc-main {
+  --cc-font-family: var(--body-font-family);
+  --cc-modal-border-radius: var(--border-radius);
+  --cc-btn-border-radius: 1rem;
+  --cc-modal-margin: 1rem;
+  --cc-z-index: 2000;
+  --cc-modal-transition-duration: 0.2s;
+  --cc-bg: var(--background-color-2);
+  --cc-primary-color: var(--text-color);
+  --cc-secondary-color: #c9ccd4;
+  --cc-link-color: var(--link-color);
+
+  /* Accept and Reject share one style (equal weight); Preferences is the outline. */
+  --cc-btn-primary-bg: var(--link-color);
+  --cc-btn-primary-color: var(--background-color-2);
+  --cc-btn-primary-border-color: var(--link-color);
+  --cc-btn-primary-hover-bg: #7cc72a;
+  --cc-btn-primary-hover-color: var(--background-color-2);
+  --cc-btn-primary-hover-border-color: #7cc72a;
+  --cc-btn-secondary-bg: transparent;
+  --cc-btn-secondary-color: var(--text-color);
+  --cc-btn-secondary-border-color: #6b7180;
+  --cc-btn-secondary-hover-bg: transparent;
+  --cc-btn-secondary-hover-color: var(--link-color);
+  --cc-btn-secondary-hover-border-color: var(--link-color);
+  --cc-separator-border-color: #343846;
+  --cc-toggle-on-bg: var(--link-color);
+  --cc-toggle-off-bg: #6b7180;
+  --cc-toggle-on-knob-bg: var(--background-color-2);
+  --cc-toggle-off-knob-bg: var(--text-color);
+  --cc-toggle-enabled-icon-color: var(--background-color-2);
+  --cc-toggle-disabled-icon-color: var(--text-color);
+  --cc-toggle-readonly-bg: #343846;
+  --cc-toggle-readonly-knob-bg: #8a8f9c;
+  --cc-toggle-readonly-knob-icon-color: #343846;
+  --cc-section-category-border: #343846;
+  --cc-cookie-category-block-bg: var(--background-color);
+  --cc-cookie-category-block-border: #343846;
+  --cc-cookie-category-block-hover-bg: #2f3442;
+  --cc-cookie-category-block-hover-border: #3d4252;
+  --cc-cookie-category-expanded-block-bg: transparent;
+  --cc-cookie-category-expanded-block-hover-bg: var(--background-color);
+  --cc-overlay-bg: rgb(13 14 18 / 72%);
+  --cc-webkit-scrollbar-bg: #343846;
+  --cc-webkit-scrollbar-hover-bg: #6b7180;
+  --cc-footer-bg: var(--background-color);
+  --cc-footer-color: #c9ccd4;
+  --cc-footer-border-color: #343846;
+
+  color-scheme: dark;
+}
+
+#cc-main .cm,
+#cc-main .pm {
+  border: 1px solid #343846;
+  border-top: 4px solid var(--link-color);
+  box-shadow: var(--shadow-xl), 0 12px 32px rgb(0 0 0 / 40%);
+}
+
+#cc-main .cm__title,
+#cc-main .pm__title {
+  font-family: var(--heading-font-family);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-color);
+}
+
+#cc-main .cm__title {
+  font-size: 1.25rem;
+}
+
+#cc-main .pm__title {
+  font-size: 1.3rem;
+}
+
+#cc-main .cm__desc {
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+/* One block per sentence keeps each LCP text candidate small (see consent.js). */
+#cc-main .cm__desc .cc-line {
+  display: block;
+}
+
+#cc-main .cm__desc .cc-line + .cc-line {
+  margin-top: 0.35em;
+}
+
+#cc-main strong {
+  color: var(--text-color);
+}
+
+/* Buttons follow the site button: Poppins-weight label, pill radius, 2px rule. */
+#cc-main .cm__btn,
+#cc-main .pm__btn {
+  font-family: var(--body-font-family);
+  font-size: 0.9rem;
+  font-weight: 600;
+  border-width: 2px;
+  min-height: 44px;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+/* Phones: keep Accept / Reject side by side so the banner covers less of the page
+   (the library stacks every button below 640px). */
+@media (width <= 640px) and (width >= 340px) {
+  #cc-main .cm .cm__btn-group:first-child {
+    flex-direction: row !important;
+    gap: 0.375rem;
+  }
+
+  #cc-main .cm .cm__btn-group:first-child .cm__btn + .cm__btn {
+    margin: 0 !important;
+  }
+}
+
+#cc-main a {
+  color: var(--cc-link-color);
+  background-image: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#cc-main a:focus-visible,
+#cc-main button:focus-visible,
+#cc-main input:focus-visible + .toggle__icon {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+#cc-main .pm__close-btn {
+  border-radius: 50%;
+}
+
+#cc-main .pm__close-btn:hover svg {
+  stroke: var(--link-color);
+}
+
+#cc-main .pm__section-title {
+  font-family: var(--heading-font-family);
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+#cc-main .pm__section-desc {
+  line-height: 1.6;
+}
+
+#cc-main .pm__badge {
+  background: #343846;
+  color: var(--text-color);
+  font-size: 0.7rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+#cc-main .pm__section-table {
+  font-size: 0.85rem;
+}
+
+#cc-main .pm__table-td:first-child {
+  font-family: var(--fixed-font-family);
+  color: var(--link-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #cc-main {
+    --cc-modal-transition-duration: 0s;
+  }
+
+  #cc-main .cm__btn,
+  #cc-main .pm__btn {
+    transition: none;
+  }
+}

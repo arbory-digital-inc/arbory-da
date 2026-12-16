@@ -3,6 +3,8 @@
  * Last updated: 3-15-44BC by yo boy frank
  */
 
+import { footerLinkLabel } from '../../scripts/utils/consent.js';
+
 export default function decorate(block) {
   // Add the main footer class to the block
   // This class is used as the main styling hook in our CSS
@@ -58,6 +60,19 @@ export default function decorate(block) {
       langLinks.forEach((link) => langGrid.append(link));
       langDiv.querySelector('p')?.remove();
       langDiv.prepend(langGrid);
+    }
+
+    // Re-open cookie consent (handled in scripts/utils/consent.js), next to Privacy.
+    // Authors can place their own link to #cookie-preferences instead.
+    if (!block.querySelector('a[href$="#cookie-preferences"]')) {
+      const prefs = document.createElement('button');
+      prefs.type = 'button';
+      prefs.className = 'footer-cookie-prefs';
+      prefs.dataset.cookiePreferences = '';
+      prefs.textContent = footerLinkLabel();
+      const privacy = bottomRow.querySelector('a[href*="privacy"]');
+      if (privacy) privacy.after(' ', prefs);
+      else bottomRow.append(prefs);
     }
   }
 }

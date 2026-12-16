@@ -173,3 +173,24 @@
         flex-wrap: wrap;
     }
 }
+
+/* Reopens cookie consent (see scripts/utils/consent.js). Reads as a footer link. */
+.global-footer-container .footer-cookie-prefs {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.global-footer-container .footer-cookie-prefs:hover,
+.global-footer-container .footer-cookie-prefs:focus-visible {
+  background: none;
+  color: var(--link-color);
+}
