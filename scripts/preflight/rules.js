@@ -8,6 +8,7 @@
 
 export const IMAGE_ALT_ID = 'image-alt-text';
 export const IMAGE_ALT_TITLE = 'Images: every content image has alt text';
+export const MAX_LISTED = 10;
 
 /**
  * Describe where an image sits, in words an author can find in the editor.
@@ -45,10 +46,13 @@ export function checkImageAlt(images) {
     const n = images.length;
     return { ...base, alignment: 'YES', reasoning: `All ${n} image${n === 1 ? ' has' : 's have'} alt text.` };
   }
+  // Keep the panel readable on image-heavy pages: name the first few, count the rest.
+  const shown = missing.slice(0, MAX_LISTED).join('; ');
+  const more = missing.length > MAX_LISTED ? `; and ${missing.length - MAX_LISTED} more` : '';
   return {
     ...base,
     alignment: 'NO',
-    reasoning: `${missing.length} of ${images.length} images have no alt text: ${missing.join('; ')}.`,
+    reasoning: `${missing.length} of ${images.length} images have no alt text: ${shown}${more}.`,
     suggestions: 'Select each image listed and add alt text that says what the image shows, '
       + 'as you would describe it to someone who cannot see it.',
   };

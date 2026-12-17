@@ -1,7 +1,9 @@
 // npm run test:preflight (node --test; outside the browser runner's *.test.js glob)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkImageAlt, describeImage, IMAGE_ALT_ID } from '../../scripts/preflight/rules.js';
+import {
+  checkImageAlt, describeImage, IMAGE_ALT_ID, MAX_LISTED,
+} from '../../scripts/preflight/rules.js';
 
 test('no images is NA', () => {
   const r = checkImageAlt([]);
@@ -38,6 +40,13 @@ test('missing, empty and whitespace alt all fail, and every one is listed', () =
   assert.match(r.reasoning, /image 4 of 4 in the "hero" block/);
   assert.doesNotMatch(r.reasoning, /ok\.png/);
   assert.ok(r.suggestions);
+});
+
+test('long lists name the first MAX_LISTED and count the rest', () => {
+  const images = Array.from({ length: MAX_LISTED + 5 }, (_, i) => ({ src: `/m${i + 1}.png`, alt: '' }));
+  const r = checkImageAlt(images);
+  assert.match(r.reasoning, new RegExp(`\\(m${MAX_LISTED}\\.png\\); and 5 more\\.$`));
+  assert.doesNotMatch(r.reasoning, new RegExp(`m${MAX_LISTED + 1}\\.png`));
 });
 
 test('describeImage survives an unparsable src', () => {
