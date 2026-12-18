@@ -58,6 +58,8 @@ test('blog-metadata: NA off the blog, YES when complete, NO listing every proble
   assert.equal(checkBlogMetadata('/en/about', {}).alignment, 'NA');
   assert.equal(checkBlogMetadata('/en/blog', {}).alignment, 'NA');
   assert.equal(checkBlogMetadata('/en/blog/x/y', {}).alignment, 'NA');
+  assert.equal(checkBlogMetadata('/en/blogroll/post', {}).alignment, 'NA');
+  assert.equal(checkBlogMetadata('/0-sandbox/demo/blog/post', {}).alignment, 'NO');
   const ok = checkBlogMetadata('/en/blog/post', { author: 'Tad Reeves', date: 'Oct 29, 2025', category: 'AEM News' });
   assert.equal(ok.alignment, 'YES');
   assert.equal(checkBlogMetadata('/zh-cn/blog/post', { author: 'A', date: '24 February 2025', category: 'C' }).alignment, 'YES');

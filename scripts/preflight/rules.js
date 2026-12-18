@@ -158,18 +158,18 @@ export function checkPlaceholders(chunks) {
   };
 }
 
-export const BLOG_PATH = /^\/[a-z]{2}(-[a-z]{2})?\/blog\/[^/]+$/;
+export const BLOG_PATH = /\/blog\/[^/]+$/;
 
 /**
  * Blog posts need the metadata the blog hero and listings read.
- * Applies only to pages directly under /{lang}/blog/; NA elsewhere.
+ * Applies only to pages directly inside a folder named blog (/{lang}/blog/{post}); NA elsewhere.
  * @param {string} path page path, without extension
  * @param {{ author?: string, date?: string, category?: string }} meta
  */
 export function checkBlogMetadata(path, meta) {
   const base = { id: 'blog-metadata', title: 'Blog posts: author, date and category are set' };
   if (!BLOG_PATH.test(path || '')) {
-    return { ...base, alignment: 'NA', reasoning: 'Not a blog post (applies to /{lang}/blog/{post} only).' };
+    return { ...base, alignment: 'NA', reasoning: 'Not a blog post (applies to pages directly inside a blog folder only).' };
   }
   const problems = [];
   if (!meta?.author?.trim()) problems.push('author is missing');
