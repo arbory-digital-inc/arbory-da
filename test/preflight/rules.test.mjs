@@ -29,16 +29,18 @@ test('missing, empty and whitespace alt all fail, and every one is listed', () =
     },
     { src: '/ok.png', alt: 'fine' },
     { src: '/media_2.jpeg?width=750', alt: '', section: 1 },
+    { src: '/back%20to%20roots.jpg', alt: '' },
     {
       src: '/media_3.png', alt: '   ', block: 'hero', section: 1,
     },
   ]);
   assert.equal(r.alignment, 'NO');
-  assert.match(r.reasoning, /^3 of 4 images have no alt text/);
-  assert.match(r.reasoning, /image 1 of 4 in the "cards" block, section 2 \(media_1\.png\)/);
-  assert.match(r.reasoning, /image 3 of 4 in the page text, section 1 \(media_2\.jpeg\)/);
-  assert.match(r.reasoning, /image 4 of 4 in the "hero" block/);
+  assert.match(r.reasoning, /^4 of 5 images have no alt text/);
+  assert.match(r.reasoning, /image 1 of 5 in the "cards" block, section 2 \(media_1\.png\)/);
+  assert.match(r.reasoning, /image 3 of 5 in the page text, section 1 \(media_2\.jpeg\)/);
+  assert.match(r.reasoning, /image 5 of 5 in the "hero" block/);
   assert.doesNotMatch(r.reasoning, /ok\.png/);
+  assert.match(r.reasoning, /\(back to roots\.jpg\)/);
   assert.ok(r.suggestions);
 });
 

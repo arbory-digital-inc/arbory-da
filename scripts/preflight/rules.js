@@ -19,7 +19,7 @@ export const MAX_LISTED = 10;
 export function describeImage(img, index, total) {
   let file = '';
   try {
-    file = new URL(img.src, 'https://example.invalid/').pathname.split('/').pop();
+    file = decodeURIComponent(new URL(img.src, 'https://example.invalid/').pathname.split('/').pop());
   } catch {
     file = '';
   }
