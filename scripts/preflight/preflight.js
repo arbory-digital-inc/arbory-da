@@ -70,7 +70,7 @@ async function blockCodeExists(names) {
   const base = window.hlx?.codeBasePath || '';
   const entries = await Promise.all([...new Set(names)].map(async (n) => {
     try {
-      const r = await fetch(`${base}/blocks/${n}/${n}.js`, { method: 'HEAD', signal: AbortSignal.timeout(3000) });
+      const r = await fetch(`${base}/blocks/${n}/${n}.js`, { method: 'HEAD', signal: AbortSignal.timeout(2000) });
       if (r.ok) return [n, true];
       return [n, r.status === 404 ? false : null];
     } catch {
@@ -80,14 +80,32 @@ async function blockCodeExists(names) {
   return Object.fromEntries(entries);
 }
 
-/** Run one check; a bug in our code reports NA with the error, never blocks an author. */
-async function run(id, title, fn) {
+/*
+ * Adobe's crawler waits about 5 s for window.aem.preflight() (measured: 4 s passes, 5 s does not).
+ * On a timeout it throws away every result and reports one synthetic NO, blocking Publish.
+ * So each check gets CHECK_BUDGET_MS, then answers NA, well inside Adobe's limit.
+ */
+export const CHECK_BUDGET_MS = 3000;
+
+/**
+ * Run one check. A bug in our code, or a check slower than its budget, reports NA:
+ * never blocks an author.
+ */
+async function run(id, title, fn, budgetMs = CHECK_BUDGET_MS) {
+  let timer;
+  const tooSlow = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({
+      id, title, alignment: 'NA', reasoning: `The check took longer than ${budgetMs / 1000} s, so it was skipped.`,
+    }), budgetMs);
+  });
   try {
-    return await fn();
+    return await Promise.race([Promise.resolve().then(fn), tooSlow]);
   } catch (e) {
     return {
       id, title, alignment: 'NA', reasoning: `The check could not run: ${e?.message || e}`,
     };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -105,6 +123,7 @@ export default async function preflight() {
     )),
     run('block-code', 'Blocks: every block on the page exists', async () => checkBlockCode(blocks, await blockCodeExists(blocks))),
     // TEMPORARY: crawler runtime probe (handoff TODO 5). Remove before the seminar.
-    run('runtime-probe', 'Probe: crawler runtime (temporary)', async () => (await import('./probe.js')).default(doc)),
+    // No budget: it must be able to overrun to measure Adobe's limit.
+    run('runtime-probe', 'Probe: crawler runtime (temporary)', async () => (await import('./probe.js')).default(doc), 60000),
   ]);
 }
