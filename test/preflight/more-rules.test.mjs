@@ -82,3 +82,7 @@ test('long lists are capped for every check', () => {
   const links = Array.from({ length: MAX_LISTED + 3 }, (_, i) => ({ text: 'here', href: `/p${i}` }));
   assert.match(checkLinkText(links).reasoning, /; and 3 more\.$/);
 });
+
+test('singular wording when one item fails', () => {
+  assert.match(checkLinkText([{ text: 'here', href: '/a' }, { text: 'Contact us', href: '/b' }]).reasoning, /^1 of 2 links has/);
+});

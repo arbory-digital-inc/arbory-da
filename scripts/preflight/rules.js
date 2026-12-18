@@ -52,7 +52,7 @@ export function checkImageAlt(images) {
   return {
     ...base,
     alignment: 'NO',
-    reasoning: `${missing.length} of ${images.length} images have no alt text: ${shown}${more}.`,
+    reasoning: `${missing.length} of ${images.length} images ${missing.length === 1 ? 'has' : 'have'} no alt text: ${shown}${more}.`,
     suggestions: 'Select each image listed and add alt text that says what the image shows, '
       + 'as you would describe it to someone who cannot see it.',
   };
@@ -124,7 +124,7 @@ export function checkLinkText(links) {
   return {
     ...base,
     alignment: 'NO',
-    reasoning: `${bad.length} of ${links.length} links have vague text: ${listUpTo(bad)}.`,
+    reasoning: `${bad.length} of ${links.length} links ${bad.length === 1 ? 'has' : 'have'} vague text: ${listUpTo(bad)}.`,
     suggestions: 'Rewrite each link so its text names the destination, for example '
       + '"Read the 2025 roundup" instead of "Read more".',
   };
