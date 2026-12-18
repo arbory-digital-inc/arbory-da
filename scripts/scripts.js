@@ -241,9 +241,14 @@ async function loadPage() {
   loadDelayed();
 }
 
-// DA Preflight site code checks: Adobe's crawler calls this after rendering.
-// Defined before page load starts, so a page whose load fails still answers.
-// Lazy: a normal visit pays for one function definition only.
+// DA Preflight site code checks.
+// When an author runs Preflight in da.live, Adobe's crawler opens this page on
+// preview.da.live, waits for it to render, then calls window.aem.preflight() and shows
+// the results it returns (see scripts/preflight/preflight.js).
+// - Defined here, before loadPage(), so even a page whose loading fails can still answer.
+// - Lazy: the import() only runs when the crawler calls the function, so normal visitors
+//   never download the checks; they pay for this one function definition.
+// - `window.aem || {}` keeps anything else already stored on window.aem.
 window.aem = window.aem || {};
 window.aem.preflight = async () => (await import('./preflight/preflight.js')).default();
 
