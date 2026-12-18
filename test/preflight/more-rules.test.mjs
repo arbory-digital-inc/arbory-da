@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   checkHeadingOrder, checkLinkText, checkPlaceholders,
   checkBlogMetadata, checkBlockCode, MAX_LISTED,
+  checkImageAlt, checkFragmentLinks, withFixList,
 } from '../../scripts/preflight/rules.js';
 
 test('heading-order: NA under two headings, YES stepping down and back up', () => {
@@ -87,4 +88,32 @@ test('long lists are capped for every check', () => {
 
 test('singular wording when one item fails', () => {
   assert.match(checkLinkText([{ text: 'here', href: '/a' }, { text: 'Contact us', href: '/b' }]).reasoning, /^1 of 2 links has/);
+});
+
+test('fix-it list: suggestions list EVERY problem, numbered, one per line', () => {
+  const images = Array.from({ length: MAX_LISTED + 2 }, (_, i) => ({ src: `/m${i + 1}.png`, alt: '' }));
+  const r = checkImageAlt(images);
+  assert.match(r.reasoning, /and 2 more\.$/);
+  const lines = r.suggestions.split('\n');
+  assert.ok(lines.includes(`All ${MAX_LISTED + 2} to fix:`));
+  assert.match(lines.at(-1), new RegExp(`^${MAX_LISTED + 2}\\. image ${MAX_LISTED + 2} of ${MAX_LISTED + 2} .*\\(m${MAX_LISTED + 2}\\.png\\)$`));
+  assert.equal(withFixList('Fix it.', ['a', 'b']), 'Fix it.\n\nAll 2 to fix:\n1. a\n2. b');
+});
+
+test('fragment-links: NA when none left unloaded, NO for missing or unloadable, NA when unreachable', () => {
+  assert.equal(checkFragmentLinks([], {}).alignment, 'NA');
+  const r = checkFragmentLinks([
+    { href: '/fragments/gone', path: '/fragments/gone', section: 2 },
+    { href: 'https://other.example/fragments/x', path: '/fragments/x', section: 3 },
+    { href: '', path: '', section: 4 },
+  ], { '/fragments/gone': false, '/fragments/x': true });
+  assert.equal(r.alignment, 'NO');
+  assert.match(r.reasoning, /^3 fragments show nothing on the page/);
+  assert.match(r.reasoning, /"\/fragments\/gone" \(section 2\) does not exist/);
+  assert.match(r.reasoning, /exists but did not load/);
+  assert.match(r.reasoning, /a fragment block \(section 4\) has no link/);
+  assert.match(r.suggestions, /All 3 to fix:\n1\. /);
+  const down = checkFragmentLinks([{ href: '/fragments/a', path: '/fragments/a' }], { '/fragments/a': null });
+  assert.equal(down.alignment, 'NA');
+  assert.match(checkFragmentLinks([{ href: '/f', path: '/f' }], { '/f': false }).reasoning, /^1 fragment shows nothing/);
 });

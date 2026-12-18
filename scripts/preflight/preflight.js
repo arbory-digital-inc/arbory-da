@@ -26,7 +26,7 @@ import { getMetadata } from '../aem.js';
 // One rule per check. Each takes plain data and returns one result object.
 import {
   checkImageAlt, checkHeadingOrder, checkLinkText,
-  checkPlaceholders, checkBlogMetadata, checkBlockCode,
+  checkPlaceholders, checkBlogMetadata, checkBlockCode, checkFragmentLinks,
 } from './rules.js';
 
 /*
@@ -133,30 +133,81 @@ export function collectBlockNames(doc) {
 }
 
 /**
- * Ask the site whether each block's JavaScript exists, with a HEAD request (headers only,
- * no body downloaded). The answer per block name is:
+ * Every fragment block that is still on the rendered page, which means it did not load:
+ * a loaded fragment block replaces itself with the fragment's content (fragment.js).
+ * The fragment block reads its link, or else its text, as the path; we do the same.
+ * `path` is the link reduced to a path on this site, for asking whether it exists.
+ * @returns {Array<{ href: string, path: string, section?: number }>}
+ */
+export function collectFragments(doc) {
+  const main = doc.querySelector('main');
+  if (!main) return [];
+  const sections = sectionsOf(main);
+  return [...main.querySelectorAll('.fragment')]
+    .filter(isContent)
+    .map((block) => {
+      const href = (block.querySelector('a')?.getAttribute('href') || block.textContent).trim();
+      let path = '';
+      try {
+        path = href ? new URL(href, window.location.href).pathname : '';
+      } catch {
+        path = ''; // Not a URL at all: the rule reports it as a link that did not load.
+      }
+      return { href, path, section: sectionNumber(sections, block) };
+    });
+}
+
+/**
+ * Ask the site whether each URL exists, with a HEAD request (headers only, no body).
+ * The answer per URL is true (2xx), false (404) or null (could not tell: an error, a
+ * timeout or another status). Shared by the block code and fragment checks. Each request
+ * may take 2 s at most, so the checks stay inside their 3 s budget below.
+ * @param {string[]} urls
+ * @returns {Promise<Record<string, boolean|null>>} keyed by the URL as given
+ */
+async function urlsExist(urls) {
+  // new Set(...) drops duplicates, so the same URL is asked about once.
+  const entries = await Promise.all([...new Set(urls)].map(async (url) => {
+    try {
+      const r = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(2000) });
+      if (r.ok) return [url, true];
+      return [url, r.status === 404 ? false : null];
+    } catch {
+      return [url, null]; // Network failure or the 2 s timeout fired.
+    }
+  }));
+  return Object.fromEntries(entries); // [[url, answer], ...] -> { url: answer, ... }
+}
+
+/**
+ * Ask the site whether each block's JavaScript exists (through urlsExist). The answer per
+ * block name is:
  *   true  - the file exists (HTTP 2xx)
  *   false - it does not (HTTP 404): the author probably typed a block name wrongly
  *   null  - we could not tell (network error, timeout or another status): treated as an
  *           outage by the rule, so it never blocks the author
- * Each request may take 2 s at most, so this check stays inside its 3 s budget below.
  * @param {string[]} names
  * @returns {Promise<Record<string, boolean|null>>}
  */
 async function blockCodeExists(names) {
   // codeBasePath is '' on a normal site; aem.js sets it.
   const base = window.hlx?.codeBasePath || '';
-  // new Set(...) drops duplicates, so a page with five cards blocks asks once.
-  const entries = await Promise.all([...new Set(names)].map(async (n) => {
-    try {
-      const r = await fetch(`${base}/blocks/${n}/${n}.js`, { method: 'HEAD', signal: AbortSignal.timeout(2000) });
-      if (r.ok) return [n, true];
-      return [n, r.status === 404 ? false : null];
-    } catch {
-      return [n, null]; // Network failure or the 2 s timeout fired.
-    }
-  }));
-  return Object.fromEntries(entries); // [[name, answer], ...] -> { name: answer, ... }
+  const url = (n) => `${base}/blocks/${n}/${n}.js`;
+  const answers = await urlsExist(names.map(url));
+  // Re-key the answers by block name, which is what the rule works with.
+  return Object.fromEntries(names.map((n) => [n, answers[url(n)]]));
+}
+
+/**
+ * Whether each unloaded fragment's page exists, keyed by its path. Asks for the same
+ * "path.plain.html" the fragment block itself loads.
+ * @param {Array<{ path: string }>} fragments
+ * @returns {Promise<Record<string, boolean|null>>}
+ */
+async function fragmentsExist(fragments) {
+  const paths = fragments.map((fr) => fr.path).filter(Boolean);
+  const answers = await urlsExist(paths.map((p) => `${p}.plain.html`));
+  return Object.fromEntries(paths.map((p) => [p, answers[`${p}.plain.html`]]));
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -219,6 +270,7 @@ export default async function preflight() {
   const doc = document;
   // Collected once up front because the block code check needs the names before it fetches.
   const blocks = collectBlockNames(doc);
+  const fragments = collectFragments(doc);
   return Promise.all([
     run('image-alt-text', 'Images: every content image has alt text', () => checkImageAlt(collectImages(doc))),
     run('heading-order', 'Headings: no skipped levels', () => checkHeadingOrder(collectHeadings(doc))),
@@ -230,5 +282,6 @@ export default async function preflight() {
       { author: getMetadata('author'), date: getMetadata('date'), category: getMetadata('category') },
     )),
     run('block-code', 'Blocks: every block on the page exists', async () => checkBlockCode(blocks, await blockCodeExists(blocks))),
+    run('fragment-links', 'Fragments: every fragment on the page loads', async () => checkFragmentLinks(fragments, await fragmentsExist(fragments))),
   ]);
 }

@@ -22,6 +22,21 @@ export const IMAGE_ALT_TITLE = 'Images: every content image has alt text';
 export const MAX_LISTED = 10;
 
 /**
+ * The fix-it list: EVERY problem, numbered, one per line, added to the end of suggestions.
+ * Why: the reasoning names at most MAX_LISTED problems so the panel stays readable. The
+ * suggestions text is shown in full in the panel's "View suggestions" dialog, and its
+ * "Copy suggestion" button copies it with the line breaks kept, so an author can paste the
+ * whole list into a notepad and work through it. (On screen the panel joins the lines into
+ * one paragraph; the numbers keep it readable there too.)
+ * @param {string} advice how to fix one problem
+ * @param {string[]} items every problem found
+ */
+export function withFixList(advice, items) {
+  const lines = items.map((item, i) => `${i + 1}. ${item}`).join('\n');
+  return `${advice}\n\nAll ${items.length} to fix:\n${lines}`;
+}
+
+/**
  * Describe where an image sits, in words an author can find in the editor.
  * @param {{ src?: string, block?: string, section?: number }} img
  * @param {number} index 1-based position among all content images
@@ -72,8 +87,8 @@ export function checkImageAlt(images) {
     ...base,
     alignment: 'NO',
     reasoning: `${missing.length} of ${images.length} images ${missing.length === 1 ? 'has' : 'have'} no alt text: ${shown}${more}.`,
-    suggestions: 'Select each image listed and add alt text that says what the image shows, '
-      + 'as you would describe it to someone who cannot see it.',
+    suggestions: withFixList('Select each image listed and add alt text that says what the image shows, '
+      + 'as you would describe it to someone who cannot see it.', missing),
   };
 }
 
@@ -121,8 +136,8 @@ export function checkHeadingOrder(headings) {
     ...base,
     alignment: 'NO',
     reasoning: `${skips.length} heading${skips.length === 1 ? ' skips' : 's skip'} a level: ${listUpTo(skips)}.`,
-    suggestions: 'Change each heading listed to one level below the heading before it, '
-      + 'for example H3 after an H2. Screen reader users navigate by these levels.',
+    suggestions: withFixList('Change each heading listed to one level below the heading before it, '
+      + 'for example H3 after an H2. Screen reader users navigate by these levels.', skips),
   };
 }
 
@@ -159,8 +174,8 @@ export function checkLinkText(links) {
     ...base,
     alignment: 'NO',
     reasoning: `${bad.length} of ${links.length} links ${bad.length === 1 ? 'has' : 'have'} vague text: ${listUpTo(bad)}.`,
-    suggestions: 'Rewrite each link so its text names the destination, for example '
-      + '"Read the 2025 roundup" instead of "Read more".',
+    suggestions: withFixList('Rewrite each link so its text names the destination, for example '
+      + '"Read the 2025 roundup" instead of "Read more".', bad),
   };
 }
 
@@ -199,7 +214,7 @@ export function checkPlaceholders(chunks) {
     ...base,
     alignment: 'NO',
     reasoning: `${found.length} placeholder${found.length === 1 ? '' : 's'} found: ${listUpTo(found)}.`,
-    suggestions: 'Replace each placeholder with the final text, or remove it.',
+    suggestions: withFixList('Replace each placeholder with the final text, or remove it.', found),
   };
 }
 
@@ -262,8 +277,8 @@ export function checkBlockCode(names, exists) {
       alignment: 'NO',
       reasoning: `${missing.length} block name${missing.length === 1 ? ' has' : 's have'} no code on this site, `
         + `so ${missing.length === 1 ? 'it renders' : 'they render'} as plain text: ${listUpTo(missing.map((n) => quote(n)))}.`,
-      suggestions: 'Check the block name in the first cell of each table listed against the Blocks library, '
-        + 'or ask a developer to build it.',
+      suggestions: withFixList('Check the block name in the first cell of each table listed against the '
+        + 'Blocks library, or ask a developer to build it.', missing.map((n) => quote(n))),
     };
   }
   // Otherwise, if we could not ask about some, say so without blocking.
@@ -275,4 +290,42 @@ export function checkBlockCode(names, exists) {
     };
   }
   return { ...base, alignment: 'YES', reasoning: `All ${unique.length} block types used here exist: ${unique.join(', ')}.` };
+}
+
+/**
+ * Every fragment block on the page loads.
+ * How a fragment fails here: the fragment block replaces itself with the fragment's content
+ * when it loads (blocks/fragment/fragment.js). So any fragment block still on the rendered
+ * page did NOT load, and the author sees an empty gap where content should be.
+ * `exists[path]` says whether the target page exists: true, false (404) or null (unreachable).
+ * @param {Array<{ href: string, path: string, section?: number }>} fragments the unloaded ones
+ * @param {Record<string, boolean|null>} exists
+ */
+export function checkFragmentLinks(fragments, exists) {
+  const base = { id: 'fragment-links', title: 'Fragments: every fragment on the page loads' };
+  if (!fragments || fragments.length === 0) {
+    return { ...base, alignment: 'NA', reasoning: 'Every fragment on the page loaded, or the page has none.' };
+  }
+  const problems = [];
+  const unknown = [];
+  fragments.forEach(({ href, path, section }) => {
+    const where = section ? ` (section ${section})` : '';
+    if (!href) problems.push(`a fragment block${where} has no link`);
+    else if (exists[path] === false) problems.push(`${quote(href)}${where} does not exist`);
+    // The page exists but the block still did not load it: usually a full URL to another
+    // site, or a link the fragment code cannot read. Either way the author sees nothing.
+    else if (exists[path] === true) problems.push(`${quote(href)}${where} exists but did not load; link to its path, such as /fragments/name`);
+    else unknown.push(quote(href));
+  });
+  if (problems.length) {
+    return {
+      ...base,
+      alignment: 'NO',
+      reasoning: `${problems.length} fragment${problems.length === 1 ? ' shows' : 's show'} nothing on the page: ${listUpTo(problems)}.`,
+      suggestions: withFixList('Fix the link in each fragment block listed so it points at a fragment page '
+        + 'that exists on this site, or remove the block.', problems),
+    };
+  }
+  // Only "could not tell" left: an outage, not the author's doing.
+  return { ...base, alignment: 'NA', reasoning: `Could not reach the site to check ${listUpTo(unknown)}.` };
 }
