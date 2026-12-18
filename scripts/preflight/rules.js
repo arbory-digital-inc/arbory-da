@@ -220,6 +220,13 @@ export function checkPlaceholders(chunks) {
 
 // "/blog/" followed by one more path segment and nothing after it:
 // /en/blog/my-post matches; /en/blog (the listing page) and /en/blog/2025/x do not.
+/** True when the text names a day as well as a year ("31 March 2026", "2026-03-31"). */
+export function isFullDate(text) {
+  const t = String(text || '');
+  const year = t.match(/\b\d{4}\b/);
+  return Boolean(year) && /\b\d{1,2}\b/.test(t.replace(year[0], ' '));
+}
+
 export const BLOG_PATH = /\/blog\/[^/]+$/;
 
 /**
@@ -241,6 +248,10 @@ export function checkBlogMetadata(path, meta) {
   // Date.parse returns NaN for text it cannot read as a date ("next Tuesday"), and the
   // blog listing sorts by this date, so an unreadable one is a problem too.
   else if (Number.isNaN(Date.parse(meta.date))) problems.push(`date ${quote(meta.date)} is not a date the site can read`);
+  // Date.parse is lenient: "Spring 2026" or "March 2026" parse as the 1st of a month, and the
+  // blog hero would then show a day the author never wrote. So also require a day and a year:
+  // a 4-digit year, and another 1-2 digit number once the year is taken out.
+  else if (!isFullDate(meta.date)) problems.push(`date ${quote(meta.date)} is not a full date with day, month and year`);
   if (!meta?.category?.trim()) problems.push('category is missing');
   if (problems.length === 0) {
     return { ...base, alignment: 'YES', reasoning: `Author, date (${meta.date.trim()}) and category are set.` };

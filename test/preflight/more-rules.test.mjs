@@ -99,3 +99,15 @@ test('fix-it list: suggestions list EVERY problem, numbered, one per line', () =
   assert.match(lines.at(-1), new RegExp(`^${MAX_LISTED + 2}\\. image ${MAX_LISTED + 2} of ${MAX_LISTED + 2} .*\\(m${MAX_LISTED + 2}\\.png\\)$`));
   assert.equal(withFixList('Fix it.', ['a', 'b']), 'Fix it.\n\nAll 2 to fix:\n1. a\n2. b');
 });
+
+test('blog-metadata: a date without a day fails, full dates in any common format pass', () => {
+  const meta = (date) => ({ author: 'A', date, category: 'C' });
+  ['Spring 2026', 'March 2026', '2026'].forEach((d) => {
+    const r = checkBlogMetadata('/en/blog/post', meta(d));
+    assert.equal(r.alignment, 'NO', d);
+    assert.match(r.reasoning, /not a full date with day, month and year/);
+  });
+  ['31 March 2026', 'March 31, 2026', '2026-03-31', '3/31/2026'].forEach((d) => {
+    assert.equal(checkBlogMetadata('/en/blog/post', meta(d)).alignment, 'YES', d);
+  });
+});
