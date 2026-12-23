@@ -15,4 +15,9 @@ jobs:
     - run: npm run lint
       env:
         CI: true
-    - run: bash .github/streamx/subject.test.sh
+
+  streamx-subject:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash .github/streamx/subject.test.sh
