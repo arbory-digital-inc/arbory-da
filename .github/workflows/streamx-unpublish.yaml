@@ -1,3 +1,15 @@
+# Withdraw an unpublished arbory-da page from StreamX search.
+#
+# The subject MUST be the one streamx-publish.yaml indexed the page under, so
+# both derive it with .github/streamx/subject.sh. Unpublish still runs for paths
+# the ingest pipeline drops: withdrawing a document that is not there is a
+# no-op, and it clears anything indexed before an exclusion was added.
+#
+# Repository settings:
+#   vars.STREAMX_INGESTION_URL
+#   vars.STREAMX_DELIVERY_URL
+#   vars.EDS_DOMAIN_URL
+#   secrets.STREAMX_INGESTION_GH_TOKEN
 name: Unpublish from StreamX
 
 on:
@@ -24,36 +36,47 @@ jobs:
     if: (github.event.client_payload.status == 200 || github.event.client_payload.status == 204) && endsWith(github.event.client_payload.path, '.md')
     runs-on: ubuntu-latest
     steps:
-      - name: Prepare ingestion variables
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/streamx
+          sparse-checkout-cone-mode: false
+
+      - name: Derive the subject
         id: vars
-        shell: bash
         env:
-          # From the payload, through env rather than inlined into the script.
           RESOURCE_PATH: ${{ github.event.client_payload.path }}
+          EDS_DOMAIN_URL: ${{ vars.EDS_DOMAIN_URL }}
         run: |
-          # The subject is the index document id. It MUST be derived exactly as
-          # streamx-publish.yaml derives it, or the unpublish names a document
-          # that does not exist and the page stays searchable.
-          streamx_path=$(echo "$RESOURCE_PATH" | sed 's/\.md$//g')
-          if [[ "$streamx_path" =~ ^/([a-z]{2}(-[a-z]{2})?)(/|$) ]]; then
-            streamx_namespace="${BASH_REMATCH[1]}:"
-          else
-            streamx_namespace=""
-          fi
-          streamx_subject=${streamx_namespace}${streamx_path}
-          if [ -z "$streamx_path" ]; then
+          .github/streamx/subject.sh "$RESOURCE_PATH" | tee -a "$GITHUB_OUTPUT"
+          subject="$(.github/streamx/subject.sh "$RESOURCE_PATH" | awk -F= '/^subject=/{print $2}')"
+          if [ -z "$subject" ]; then
             echo "::error::client_payload.path is empty; nothing to unpublish"
             exit 1
           fi
-          echo "CloudEvent subject: ${streamx_subject}"
-          echo "streamx_subject=${streamx_subject}" >> "$GITHUB_OUTPUT"
+          echo "CloudEvent subject: ${subject}"
 
       - name: Run unpublish from StreamX
+        id: unpublish
         uses: streamx-hub/streamx-common-github-actions/.github/actions/connector-github@v1
         env:
           STREAMX_CONNECTION_SOCKET_TIMEOUT: 3000
         with:
           event-type: 'com.streamx.blueprints.page.unpublished.v1'
-          subject: ${{ steps.vars.outputs.streamx_subject }}
+          subject: ${{ steps.vars.outputs.subject }}
           streamx-ingestion-token: ${{ secrets.STREAMX_INGESTION_GH_TOKEN }}
           streamx-ingestion-url: ${{ vars.STREAMX_INGESTION_URL }}
+
+      # An unpublish whose subject does not match the publish subject targets a
+      # document that does not exist: the connector reports success, the job
+      # goes green, and the page stays searchable. Only an existence check
+      # against the edge catches that. Leave query empty: absence from a
+      # query's results is not evidence of removal from the index.
+      - name: Confirm the page left the search index
+        if: steps.unpublish.outcome == 'success' && startsWith(vars.STREAMX_DELIVERY_URL, 'https://')
+        uses: arbory-digital-inc/arbory-streamx/.github/actions/verify-indexed@v1
+        with:
+          delivery-url: ${{ vars.STREAMX_DELIVERY_URL }}
+          subject: ${{ steps.vars.outputs.subject }}
+          query: ''
+          expect: absent
+          timeout-seconds: '300'

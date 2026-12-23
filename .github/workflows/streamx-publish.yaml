@@ -1,3 +1,18 @@
+# Index a published arbory-da page in StreamX search.
+#
+# AEM fires `resource-published` at this repository for every page published
+# from DA. The subject is derived by .github/streamx/subject.sh so publish and
+# unpublish cannot drift.
+#
+# A green connector step only means ingestion accepted the CloudEvent. The
+# verify-indexed steps ask the delivery edge whether THIS publish actually
+# re-indexed the document.
+#
+# Repository settings:
+#   vars.STREAMX_INGESTION_URL     processing / ingestion host
+#   vars.STREAMX_DELIVERY_URL      edge / delivery host (NOT the ingestion host)
+#   vars.EDS_DOMAIN_URL            https://main--arbory-da--arbory-digital-inc.aem.live
+#   secrets.STREAMX_INGESTION_GH_TOKEN
 name: Publish to StreamX
 
 on:
@@ -24,27 +39,49 @@ jobs:
     if: (github.event.client_payload.status == 200 || github.event.client_payload.status == 204) && endsWith(github.event.client_payload.path, '.md')
     runs-on: ubuntu-latest
     steps:
-      - name: Prepare ingestion variables
-        id: vars
-        shell: bash
-        run: |
-          sleep 1s
-          streamx_path=$(echo "${{ github.event.client_payload.path }}" | sed 's/\.md$//g')
-          if [[ "$streamx_path" =~ ^/([a-z]{2}(-[a-z]{2})?)(/|$) ]]; then
-            streamx_namespace="${BASH_REMATCH[1]}:"
-          else
-            streamx_namespace=""
-          fi
-          page_path=$(echo "${{ github.event.client_payload.path }}" | sed 's/\.md$//g' | sed 's/index//g')
-          eds_page_url="${{ vars.EDS_DOMAIN_URL }}$page_path"
-          streamx_subject=${streamx_namespace}${streamx_path}
-          echo "streamx_subject=${streamx_subject}" >> "$GITHUB_OUTPUT"
-          echo "eds_page_url=$eds_page_url" >> "$GITHUB_OUTPUT"
-          echo "Page URL: $eds_page_url"
-          echo "CloudEvent subject: ${streamx_subject}"
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/streamx
+          sparse-checkout-cone-mode: false
 
+      - name: Derive the subject
+        id: vars
+        env:
+          RESOURCE_PATH: ${{ github.event.client_payload.path }}
+          EDS_DOMAIN_URL: ${{ vars.EDS_DOMAIN_URL }}
+        run: |
+          .github/streamx/subject.sh "$RESOURCE_PATH" | tee -a "$GITHUB_OUTPUT"
+          echo "CloudEvent subject: $(.github/streamx/subject.sh "$RESOURCE_PATH" | awk -F= '/^subject=/{print $2}')"
+
+      - name: Skip pages the mesh does not index
+        if: steps.vars.outputs.index != 'true'
+        env:
+          SUBJECT: ${{ steps.vars.outputs.subject }}
+        run: |
+          echo "::notice::Skipping StreamX publish for '${SUBJECT}': the ingest pipeline drops this path, so a present-in-index check would fail after 300s."
+
+      # Read the document's freshness stamp BEFORE publishing, so the check
+      # afterwards can require it to have changed. Without a baseline the check
+      # can only ask "is this page in the index", which any previously-published
+      # page satisfies instantly — it would go green even while StreamX is
+      # accepting events and applying none of them.
+      #
+      # This never fails the job: no baseline just means the check downgrades to
+      # existence and says so.
+      - name: Read the current index state
+        id: baseline
+        if: steps.vars.outputs.index == 'true' && startsWith(vars.STREAMX_DELIVERY_URL, 'https://')
+        continue-on-error: true
+        uses: arbory-digital-inc/arbory-streamx/.github/actions/verify-indexed@v1
+        with:
+          delivery-url: ${{ vars.STREAMX_DELIVERY_URL }}
+          subject: ${{ steps.vars.outputs.subject }}
+          query: ''
+          mode: read
 
       - name: Run publish to StreamX
+        id: publish
+        if: steps.vars.outputs.index == 'true'
         uses: streamx-hub/streamx-common-github-actions/.github/actions/connector-github@v1
         env:
           STREAMX_CONNECTION_SOCKET_TIMEOUT: 30000
@@ -55,5 +92,19 @@ jobs:
           streamx-ingestion-token: ${{ secrets.STREAMX_INGESTION_GH_TOKEN }}
           event-type: 'com.streamx.blueprints.page.published.v1'
           event-data: '{"type": "page/eds"}'
-          external-resource-url: ${{ steps.vars.outputs.eds_page_url }}
-          subject: ${{ steps.vars.outputs.streamx_subject }}
+          external-resource-url: ${{ steps.vars.outputs.url }}
+          subject: ${{ steps.vars.outputs.subject }}
+
+      # The step above reports success when the ingestion API ACCEPTS the event.
+      # Indexing happens afterwards, asynchronously. Passing the pre-publish
+      # stamp turns this from "is the page in the index" into "was the page
+      # re-indexed by THIS publish".
+      - name: Confirm the page reached the search index
+        if: steps.publish.outcome == 'success' && startsWith(vars.STREAMX_DELIVERY_URL, 'https://')
+        uses: arbory-digital-inc/arbory-streamx/.github/actions/verify-indexed@v1
+        with:
+          delivery-url: ${{ vars.STREAMX_DELIVERY_URL }}
+          subject: ${{ steps.vars.outputs.subject }}
+          query: ''
+          previous-ingested: ${{ steps.baseline.outputs.ingested }}
+          timeout-seconds: '300'
