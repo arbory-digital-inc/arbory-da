@@ -36,6 +36,7 @@ class BuildActionsTests(unittest.TestCase):
             {'timestamp': 102, 'source': 'indexer', 'changes': ['blog: added /en/blog/a']},
             {'timestamp': 103, 'route': 'live', 'method': 'POST', 'status': 500, 'path': '/en/blog/err'},
             {'timestamp': 104, 'route': 'live', 'method': 'POST', 'status': 200, 'path': '/data/search-terms.json'},
+            {'timestamp': 104, 'route': 'live', 'method': 'POST', 'status': 200, 'path': '/', 'job': 'live-publish/job-2026-12-29-15-27-21-859e3990'},
             {'timestamp': 105, 'route': 'live', 'method': 'POST', 'status': 200, 'path': '/en/'},
             {'timestamp': 106, 'route': 'live', 'method': 'POST', 'status': 200, 'path': '/fr/blog/post-1'},
         ]

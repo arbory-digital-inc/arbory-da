@@ -86,6 +86,11 @@ def build_actions(
     for seq, entry in enumerate(entries):
         if entry.get('route') != 'live':
             continue
+        # Bulk live jobs emit a summary row with route='live', path='/', and
+        # job='live-publish/job-...' alongside each per-page row; skip it so
+        # a bulk job does not falsely trigger a publish of /index.
+        if entry.get('job'):
+            continue
         if entry.get('status') not in ALLOWED_STATUSES:
             continue
         action = ALLOWED_METHODS.get(entry.get('method', ''))
