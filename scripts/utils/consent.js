@@ -1,29 +1,40 @@
 /*
  * Cookie consent (vanilla-cookieconsent v3, MIT, vendored in /deps/cookieconsent).
  *
- * Google Analytics, Microsoft Clarity and New Relic load only after the visitor
- * accepts the "analytics" category. The library stays off the critical path:
- *   - first visit, or expired/outdated consent: load the library, show the banner
- *   - returning visitor with a stored choice: read the cookie, no library download
- *   - "Cookie preferences" clicked: load the library on demand, open preferences
+ * Consent mode is geo-aware via the CDN's /consent-region edge endpoint:
+ *   - EU/EEA/UK/CH + Quebec (or GPC, bots, errors, preview): strict opt-in
+ *   - Verified opt-out regions (e.g. US): GA4 loads by default with opt-out in
+ *     the footer; session replay (Clarity + New Relic) stays opt-in everywhere.
+ *
+ * Consent is shared across *.arborydigital.com via the arbory_cc cookie.
  */
 import { loadCSS } from '../aem.js';
 import { getLanguage } from '../lang.js';
-import loadAnalytics, { revokeAnalytics } from '../analytics.js';
+import loadAnalytics, {
+  loadSessionReplay,
+  revokeAnalytics,
+  revokeSessionReplay,
+} from '../analytics.js';
 import { copyFor } from './consent-copy.js';
 
 const COOKIE_NAME = 'arbory_cc';
-// Bump to ask every visitor again, e.g. after adding a new tracking tool.
-const REVISION = 1;
+// Bump to ask every visitor again (shared .arborydigital.com domain + split categories).
+const REVISION = 2;
 const ANALYTICS = 'analytics';
+const REPLAY = 'replay';
 const PREFS_HASH = '#cookie-preferences';
 const PREFS_TRIGGER = `[data-cookie-preferences], a[href$="${PREFS_HASH}"]`;
 const NEW_RELIC_STORAGE = /^NRBA_/;
+const CONSENT_REGION_URL = '/consent-region';
+const CONSENT_REGION_TIMEOUT_MS = 1500;
+const BOT_UA = /bot|crawl|spider|slurp|teoma/i;
 
 let consentLib;
+let detectedModePromise;
 
 function applyConsent(categories = []) {
   if (categories.includes(ANALYTICS)) loadAnalytics();
+  if (categories.includes(REPLAY)) loadSessionReplay();
 }
 
 /** New Relic keeps its session in localStorage, which autoClear does not touch. */
@@ -37,32 +48,93 @@ function clearNewRelicStorage() {
   }
 }
 
-/**
- * The choice the library stored, read without loading the library.
- * @returns {{ categories: string[] } | null} null when there is no valid, current consent
- */
-export function getStoredConsent() {
-  const entry = document.cookie.split('; ').find((c) => c.startsWith(`${COOKIE_NAME}=`));
-  if (!entry) return null;
-  try {
-    const value = JSON.parse(decodeURIComponent(entry.slice(COOKIE_NAME.length + 1)));
-    if (!Array.isArray(value?.categories) || value.revision !== REVISION) return null;
-    if (value.expirationTime && value.expirationTime < Date.now()) return null;
-    return value;
-  } catch {
-    return null;
-  }
+export function cookieDomain(hostname = window.location.hostname) {
+  return hostname === 'arborydigital.com' || hostname.endsWith('.arborydigital.com')
+    ? '.arborydigital.com'
+    : undefined;
+}
+
+export function isBot(nav = window.navigator) {
+  return Boolean(nav?.webdriver || (nav?.userAgent && BOT_UA.test(nav.userAgent)));
 }
 
 /**
- * Analytics cookies to erase on reject. GA writes to the registrable domain
- * (.arborydigital.com), not the blog host, so both are listed.
+ * Queries the Adobe Managed CDN /consent-region synthetic endpoint.
+ * Always fails closed to 'opt-in' on GPC, bots, errors, timeouts, or 404.
  */
-function analyticsCookies() {
-  const names = [/^_ga/, '_gid', /^_gat/, '_clck', '_clsk'];
+export async function detectConsentMode(
+  fetchImpl = window.fetch?.bind(window),
+  nav = window.navigator,
+) {
+  if (nav?.globalPrivacyControl === true || isBot(nav) || !fetchImpl) return 'opt-in';
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller
+    ? window.setTimeout(() => controller.abort(), CONSENT_REGION_TIMEOUT_MS)
+    : null;
+  try {
+    const resp = await fetchImpl(CONSENT_REGION_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (resp?.ok && resp.headers?.get('x-consent-mode') === 'opt-out') {
+      return 'opt-out';
+    }
+    return 'opt-in';
+  } catch {
+    return 'opt-in';
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
+function getConsentMode() {
+  if (!detectedModePromise) detectedModePromise = detectConsentMode();
+  return detectedModePromise;
+}
+
+function clearStaleHostCookie() {
+  if (!cookieDomain()) return;
+  document.cookie = `${COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
+/**
+ * The choice the library stored, read without loading the library.
+ * Scans every arbory_cc entry so a stale host-only cookie cannot shadow a
+ * valid shared .arborydigital.com cookie.
+ * @returns {{ categories: string[] } | null} null when there is no valid, current consent
+ */
+export function getStoredConsent(cookieString = document.cookie) {
+  if (!cookieString) return null;
+  const prefix = `${COOKIE_NAME}=`;
+  const entries = cookieString.split('; ').filter((c) => c.startsWith(prefix));
+  let sawStale = false;
+  for (let i = 0; i < entries.length; i += 1) {
+    try {
+      const value = JSON.parse(decodeURIComponent(entries[i].slice(prefix.length)));
+      const validRev = Array.isArray(value?.categories) && value.revision === REVISION;
+      const expired = value?.expirationTime && value.expirationTime < Date.now();
+      if (validRev && !expired) {
+        if (sawStale && cookieString === document.cookie) clearStaleHostCookie();
+        return value;
+      }
+      sawStale = true;
+    } catch {
+      sawStale = true;
+    }
+  }
+  return null;
+}
+
+/**
+ * Cookies to erase on reject. GA and Clarity write to .arborydigital.com as
+ * well as the current host, so both are listed.
+ */
+function scopedCookies(names) {
   const host = window.location.hostname;
-  const domains = [host];
-  if (host.endsWith('arborydigital.com')) domains.push('.arborydigital.com');
+  const shared = cookieDomain(host);
+  const domains = shared ? [host, shared] : [host];
   return domains.flatMap((domain) => names.map((name) => ({ name, domain })));
 }
 
@@ -106,7 +178,7 @@ function translation(copy) {
           cookieTable: {
             caption: copy.necessaryTitle,
             headers,
-            body: [cookieRow(COOKIE_NAME, time.m6, 'blog.arborydigital.com')],
+            body: [cookieRow(COOKIE_NAME, time.m6, '.arborydigital.com')],
           },
         },
         {
@@ -119,6 +191,17 @@ function translation(copy) {
             body: [
               cookieRow('_ga', time.y2, 'Google Analytics'),
               cookieRow('_ga_*', time.y2, 'Google Analytics'),
+            ],
+          },
+        },
+        {
+          title: copy.replayTitle,
+          description: copy.replay,
+          linkedCategory: REPLAY,
+          cookieTable: {
+            caption: copy.replayTitle,
+            headers,
+            body: [
               cookieRow('_clck', time.y1, 'Microsoft Clarity'),
               cookieRow('_clsk', time.d1, 'Microsoft Clarity'),
               cookieRow('NRBA_SESSION', time.session, 'New Relic'),
@@ -130,9 +213,13 @@ function translation(copy) {
   };
 }
 
-function config() {
+function config(mode) {
   const { lang, copy } = copyFor(getLanguage());
+  const domain = cookieDomain();
+  const isOptOut = mode === 'opt-out';
   return {
+    mode,
+    autoShow: !isOptOut,
     revision: REVISION,
     autoClearCookies: true,
     // Crawlers and Lighthouse never see the banner and never get tracking.
@@ -141,6 +228,8 @@ function config() {
     respectGpc: true,
     cookie: {
       name: COOKIE_NAME,
+      ...(domain ? { domain } : {}),
+      path: '/',
       // Ask again sooner when someone only accepted the essentials.
       expiresAfterDays: (acceptType) => (acceptType === 'all' ? 365 : 182),
       sameSite: 'Lax',
@@ -148,8 +237,8 @@ function config() {
     },
     guiOptions: {
       consentModal: {
-        layout: 'box wide',
-        position: 'bottom left',
+        layout: 'bar',
+        position: 'bottom',
         equalWeightButtons: true,
         flipButtons: false,
       },
@@ -162,20 +251,41 @@ function config() {
     categories: {
       necessary: { enabled: true, readOnly: true },
       [ANALYTICS]: {
-        autoClear: { cookies: analyticsCookies(), reloadPage: true },
+        enabled: isOptOut,
+        autoClear: {
+          cookies: scopedCookies([/^_ga/, '_gid', /^_gat/]),
+          reloadPage: true,
+        },
+      },
+      [REPLAY]: {
+        enabled: false,
+        autoClear: {
+          cookies: scopedCookies(['_clck', '_clsk']),
+          reloadPage: true,
+        },
       },
     },
     onConsent: ({ cookie }) => {
+      clearStaleHostCookie();
       applyConsent(cookie.categories);
-      if (!cookie.categories.includes(ANALYTICS)) clearNewRelicStorage();
+      if (!cookie.categories.includes(ANALYTICS)) revokeAnalytics();
+      if (!cookie.categories.includes(REPLAY)) {
+        revokeSessionReplay();
+        clearNewRelicStorage();
+      }
     },
     onChange: ({ cookie, changedCategories }) => {
-      if (!changedCategories.includes(ANALYTICS)) return;
-      if (cookie.categories.includes(ANALYTICS)) {
-        loadAnalytics();
-      } else {
-        revokeAnalytics();
-        clearNewRelicStorage();
+      if (changedCategories.includes(ANALYTICS)) {
+        if (cookie.categories.includes(ANALYTICS)) loadAnalytics();
+        else revokeAnalytics();
+      }
+      if (changedCategories.includes(REPLAY)) {
+        if (cookie.categories.includes(REPLAY)) {
+          loadSessionReplay();
+        } else {
+          revokeSessionReplay();
+          clearNewRelicStorage();
+        }
       }
     },
     language: {
@@ -185,15 +295,16 @@ function config() {
   };
 }
 
-function loadConsentLib() {
+function loadConsentLib(modePromise = getConsentMode()) {
   if (!consentLib) {
     const base = window.hlx?.codeBasePath || '';
     consentLib = Promise.all([
       import('../../deps/cookieconsent/cookieconsent.esm.js'),
       loadCSS(`${base}/deps/cookieconsent/cookieconsent.css`),
       loadCSS(`${base}/styles/consent.css`),
-    ]).then(async ([cc]) => {
-      await cc.run(config());
+      modePromise,
+    ]).then(async ([cc, , , mode]) => {
+      await cc.run(config(mode));
       return cc;
     }).catch((err) => {
       consentLib = null;
@@ -213,7 +324,7 @@ export function footerLinkLabel() {
   return copyFor(getLanguage()).copy.footerLink;
 }
 
-export default function initConsent() {
+export default async function initConsent() {
   document.addEventListener('click', (e) => {
     if (!e.target.closest(PREFS_TRIGGER)) return;
     e.preventDefault();
@@ -234,8 +345,18 @@ export default function initConsent() {
   if (stored) {
     applyConsent(stored.categories);
     // A running agent can rewrite its session just before the revoke reload.
-    if (!stored.categories.includes(ANALYTICS)) clearNewRelicStorage();
+    if (!stored.categories.includes(REPLAY)) clearNewRelicStorage();
     return;
   }
-  loadConsentLib();
+
+  const mode = await getConsentMode();
+  if (mode === 'opt-out') {
+    // Non-opt-in region without GPC: run GA4 by default; keep session replay
+    // (Clarity + New Relic) opt-in and load preferences on demand from footer.
+    loadAnalytics();
+    clearNewRelicStorage();
+    return;
+  }
+
+  loadConsentLib(Promise.resolve('opt-in'));
 }
