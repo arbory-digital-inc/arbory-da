@@ -1,0 +1,176 @@
+# POC: Sync arbory-da publishes and unpublishes to StreamX via the AEM Admin API
+# audit log (triggered by an AEM Webhook relay or manual workflow_dispatch).
+#
+# Replaces `resource-published` / `resource-unpublished` (which Sidekick v7.35+
+# no longer emits because it publishes via api.aem.live). Covers da.live,
+# Sidekick v7.35+, and bulk publishes from one log stream.
+#
+# Repository settings:
+#   vars.EDS_DOMAIN_URL            https://main--arbory-da--arbory-digital-inc.aem.live
+#   vars.STREAMX_INGESTION_URL     processing / ingestion host
+#   vars.STREAMX_DELIVERY_URL      edge / delivery host (NOT the ingestion host)
+#   secrets.AEM_ADMIN_API_KEY      AEM Admin API key with log:read (e.g. view/author role)
+#   secrets.STREAMX_INGESTION_GH_TOKEN
+name: Sync StreamX from AEM Webhook (POC)
+
+on:
+  repository_dispatch:
+    types:
+      - aem-log-webhook
+  workflow_dispatch:
+    inputs:
+      next_token:
+        description: 'AEM webhook nextToken (leave blank to use `from` timestamp)'
+        required: false
+        type: string
+        default: ''
+      from:
+        description: 'ISO-8601 UTC start time (e.g. 2026-12-28T00:00:00Z)'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Plan only — fetch log and print actions without sending to StreamX'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: streamx-webhook-sync
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      count: ${{ steps.sync.outputs.count }}
+      actions: ${{ steps.sync.outputs.actions }}
+      dry_run: ${{ steps.mode.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/streamx
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve run inputs
+        id: mode
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_ORG: ${{ github.event.client_payload.org }}
+          DISPATCH_SITE: ${{ github.event.client_payload.site }}
+          DISPATCH_NEXT_TOKEN: ${{ github.event.client_payload.nextToken }}
+          INPUT_NEXT_TOKEN: ${{ inputs.next_token }}
+          INPUT_FROM: ${{ inputs.from }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "repository_dispatch" ]; then
+            echo "org=${DISPATCH_ORG:-arbory-digital-inc}" >> "$GITHUB_OUTPUT"
+            echo "site=${DISPATCH_SITE:-arbory-da}" >> "$GITHUB_OUTPUT"
+            echo "next_token=${DISPATCH_NEXT_TOKEN}" >> "$GITHUB_OUTPUT"
+            echo "from=" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "org=arbory-digital-inc" >> "$GITHUB_OUTPUT"
+            echo "site=arbory-da" >> "$GITHUB_OUTPUT"
+            echo "next_token=${INPUT_NEXT_TOKEN}" >> "$GITHUB_OUTPUT"
+            echo "from=${INPUT_FROM}" >> "$GITHUB_OUTPUT"
+            echo "dry_run=${INPUT_DRY_RUN}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fetch AEM audit log and plan StreamX actions
+        id: sync
+        env:
+          AEM_ADMIN_API_KEY: ${{ secrets.AEM_ADMIN_API_KEY }}
+          EDS_DOMAIN_URL: ${{ vars.EDS_DOMAIN_URL }}
+          AEM_ORG: ${{ steps.mode.outputs.org }}
+          AEM_SITE: ${{ steps.mode.outputs.site }}
+          NEXT_TOKEN: ${{ steps.mode.outputs.next_token }}
+          FROM_TS: ${{ steps.mode.outputs.from }}
+        run: |
+          set -euo pipefail
+          args=(--org "$AEM_ORG" --site "$AEM_SITE" --github-output "$GITHUB_OUTPUT" --summary-file "$GITHUB_STEP_SUMMARY")
+          if [ -n "$NEXT_TOKEN" ]; then
+            args+=(--next-token "$NEXT_TOKEN")
+          elif [ -n "$FROM_TS" ]; then
+            args+=(--from "$FROM_TS")
+          else
+            echo "::error::No nextToken or from timestamp provided."
+            exit 1
+          fi
+          python3 .github/streamx/log-sync.py "${args[@]}"
+
+  sync:
+    needs: plan
+    if: needs.plan.outputs.count != '0' && needs.plan.outputs.dry_run != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        item: ${{ fromJSON(needs.plan.outputs.actions) }}
+    name: ${{ matrix.item.action }} ${{ matrix.item.subject }}
+    steps:
+      - name: Read current index state (publish)
+        id: baseline
+        if: matrix.item.action == 'publish' && startsWith(vars.STREAMX_DELIVERY_URL, 'https://')
+        continue-on-error: true
+        uses: arbory-digital-inc/arbory-streamx/.github/actions/verify-indexed@v1
+        with:
+          delivery-url: ${{ vars.STREAMX_DELIVERY_URL }}
+          subject: ${{ matrix.item.subject }}
+          query: ''
+          mode: read
+
+      - name: Publish to StreamX
+        id: publish
+        if: matrix.item.action == 'publish'
+        uses: streamx-hub/streamx-common-github-actions/.github/actions/connector-github@v1
+        env:
+          STREAMX_CONNECTION_SOCKET_TIMEOUT: 30000
+          STREAMX_CONNECTION_TIMEOUT: 3000
+        with:
+          source-provider: ExternalSourceProvider
+          streamx-ingestion-url: ${{ vars.STREAMX_INGESTION_URL }}
+          streamx-ingestion-token: ${{ secrets.STREAMX_INGESTION_GH_TOKEN }}
+          event-type: 'com.streamx.blueprints.page.published.v1'
+          event-data: '{"type": "page/eds"}'
+          external-resource-url: ${{ matrix.item.url }}
+          subject: ${{ matrix.item.subject }}
+
+      - name: Confirm page reached search index
+        if: matrix.item.action == 'publish' && steps.publish.outcome == 'success' && startsWith(vars.STREAMX_DELIVERY_URL, 'https://')
+        uses: arbory-digital-inc/arbory-streamx/.github/actions/verify-indexed@v1
+        with:
+          delivery-url: ${{ vars.STREAMX_DELIVERY_URL }}
+          subject: ${{ matrix.item.subject }}
+          query: ''
+          previous-ingested: ${{ steps.baseline.outputs.ingested }}
+          timeout-seconds: '300'
+
+      - name: Unpublish from StreamX
+        id: unpublish
+        if: matrix.item.action == 'unpublish'
+        uses: streamx-hub/streamx-common-github-actions/.github/actions/connector-github@v1
+        env:
+          STREAMX_CONNECTION_SOCKET_TIMEOUT: 3000
+        with:
+          event-type: 'com.streamx.blueprints.page.unpublished.v1'
+          subject: ${{ matrix.item.subject }}
+          streamx-ingestion-token: ${{ secrets.STREAMX_INGESTION_GH_TOKEN }}
+          streamx-ingestion-url: ${{ vars.STREAMX_INGESTION_URL }}
+
+      - name: Confirm page left search index
+        if: matrix.item.action == 'unpublish' && steps.unpublish.outcome == 'success' && startsWith(vars.STREAMX_DELIVERY_URL, 'https://')
+        uses: arbory-digital-inc/arbory-streamx/.github/actions/verify-indexed@v1
+        with:
+          delivery-url: ${{ vars.STREAMX_DELIVERY_URL }}
+          subject: ${{ matrix.item.subject }}
+          query: ''
+          expect: absent
+          timeout-seconds: '300'
