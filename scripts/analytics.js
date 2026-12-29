@@ -1,6 +1,8 @@
 /*
  * Measurement tools that set cookies or record sessions.
- * Loaded by scripts/utils/consent.js only after the visitor accepts "analytics".
+ * Managed by scripts/utils/consent.js under two separate categories:
+ *   - "analytics": Google Analytics 4 (pageviews)
+ *   - "replay": Microsoft Clarity + New Relic (heatmaps, session replay, RUM)
  */
 import initClarity from './clarity.js';
 
@@ -38,14 +40,23 @@ function loadGoogleAnalytics() {
   window.dispatchEvent(new Event('gtaginit'));
 }
 
-let loaded = false;
+let analyticsLoaded = false;
+let replayLoaded = false;
 
 export default function loadAnalytics() {
-  if (loaded) return;
-  loaded = true;
+  if (analyticsLoaded) return;
+  analyticsLoaded = true;
 
   if (window.location.hostname === PRODUCTION_HOSTNAME) {
     loadGoogleAnalytics();
+  }
+}
+
+export function loadSessionReplay() {
+  if (replayLoaded) return;
+  replayLoaded = true;
+
+  if (window.location.hostname === PRODUCTION_HOSTNAME) {
     initClarity(CLARITY_ID);
     window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });
   }
@@ -53,8 +64,12 @@ export default function loadAnalytics() {
   window.setTimeout(() => loadScript('/scripts/newrelic.js'), NEW_RELIC_DELAY);
 }
 
-/** Tell tags that are already running to stop writing; the page reloads right after. */
+/** Tell GA4 to stop writing cookies; the page reloads right after. */
 export function revokeAnalytics() {
   window.gtag?.('consent', 'update', { analytics_storage: 'denied' });
+}
+
+/** Tell Clarity to stop writing cookies; the page reloads right after. */
+export function revokeSessionReplay() {
   window.clarity?.('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });
 }
